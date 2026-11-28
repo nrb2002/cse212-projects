@@ -1,4 +1,6 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
 
 public static class Recursion
 {
@@ -15,7 +17,16 @@ public static class Recursion
     public static int SumSquaresRecursive(int n)
     {
         // TODO Start Problem 1
-        return 0;
+        // return 0;
+
+        if (n <= 0)
+        {
+            return 0; // Base case: if n is less than or equal to 0, return 0
+        }
+        else
+        {
+            return (n * n) + SumSquaresRecursive(n - 1); // Recursive case: add n^2 to the sum of squares of (n-1)
+        }
     }
 
     /// <summary>
@@ -37,9 +48,33 @@ public static class Recursion
     /// You can assume that the size specified is always valid (between 1 
     /// and the length of the letters list).
     /// </summary>
-    public static void PermutationsChoose(List<string> results, string letters, int size, string word = "")
+    public static void PermutationsChoose(
+        List<string> results,
+        string letters,
+        int size,
+        string word = ""
+    )
     {
-        // TODO Start Problem 2
+        // Base case
+        // If the word is the correct size, add it to the results list
+        if (word.Length == size)
+        {
+            results.Add(word);
+            return;
+        }
+
+        // Recursive case
+        for (int i = 0; i < letters.Length; i++)
+        {
+            string remainingLetters = letters.Remove(i, 1);
+
+            PermutationsChoose(
+                results,
+                remainingLetters,
+                size,
+                word + letters[i]
+            );
+        }
     }
 
     /// <summary>
@@ -84,22 +119,39 @@ public static class Recursion
     /// 'remember' has already been added as an input parameter to 
     /// the function for you to complete this task.
     /// </summary>
-    public static decimal CountWaysToClimb(int s, Dictionary<int, decimal>? remember = null)
+    public static decimal CountWaysToClimb(
+    int s,
+    Dictionary<int, decimal>? remember = null)
     {
-        // Base Cases
+        // Initialize the dictionary if it is null
+        remember ??= new Dictionary<int, decimal>();
+
+        // Base cases
         if (s == 0)
             return 0;
+
         if (s == 1)
             return 1;
+
         if (s == 2)
             return 2;
+
         if (s == 3)
             return 4;
 
-        // TODO Start Problem 3
+        // Check whether the result is already stored
+        if (remember.ContainsKey(s))
+            return remember[s];
 
-        // Solve using recursion
-        decimal ways = CountWaysToClimb(s - 1) + CountWaysToClimb(s - 2) + CountWaysToClimb(s - 3);
+        // Recursive calculation
+        decimal ways =
+            CountWaysToClimb(s - 1, remember) +
+            CountWaysToClimb(s - 2, remember) +
+            CountWaysToClimb(s - 3, remember);
+
+        // Store the result
+        remember[s] = ways;
+
         return ways;
     }
 
@@ -118,26 +170,74 @@ public static class Recursion
     /// </summary>
     public static void WildcardBinary(string pattern, List<string> results)
     {
-        // TODO Start Problem 4
+        // Find the first wildcard
+        int index = pattern.IndexOf('*');
+
+        // Base case: no wildcard remains
+        if (index == -1)
+        {
+            results.Add(pattern);
+            return;
+        }
+
+        // Recursive case: replace wildcard with 0
+        string pattern0 = pattern[..index] + "0" + pattern[(index + 1)..];
+
+        WildcardBinary(pattern0, results);
+
+        // Recursive case: replace wildcard with 1
+        string pattern1 = pattern[..index] + "1" + pattern[(index + 1)..];
+
+        WildcardBinary(pattern1, results);
     }
 
     /// <summary>
     /// Use recursion to insert all paths that start at (0,0) and end at the
     /// 'end' square into the results list.
     /// </summary>
-    public static void SolveMaze(List<string> results, Maze maze, int x = 0, int y = 0, List<ValueTuple<int, int>>? currPath = null)
+
+    public static void SolveMaze(
+        List<string> results,
+        Maze maze,
+        int x = 0,
+        int y = 0,
+        List<ValueTuple<int, int>>? currPath = null)
     {
-        // If this is the first time running the function, then we need
-        // to initialize the currPath list.
-        if (currPath == null) {
+        // Initialize the current path on the first call.
+        if (currPath == null)
+        {
             currPath = new List<ValueTuple<int, int>>();
         }
-        
-        // currPath.Add((1,2)); // Use this syntax to add to the current path
 
-        // TODO Start Problem 5
-        // ADD CODE HERE
+        // Add the current position to the path.
+        currPath.Add((x, y));
 
-        // results.Add(currPath.AsString()); // Use this to add your path to the results array keeping track of complete maze solutions when you find the solution.
+        // Base case: check whether we reached the end.
+        if (maze.IsEnd(x, y))
+        {
+            results.Add(currPath.AsString());
+            currPath.RemoveAt(currPath.Count - 1);
+            return;
+        }
+
+        // Try moving right.
+        if (maze.IsValidMove(currPath, x + 1, y))
+            SolveMaze(results, maze, x + 1, y, currPath);
+
+        // Try moving down.
+        if (maze.IsValidMove(currPath, x, y + 1))
+            SolveMaze(results, maze, x, y + 1, currPath);
+
+        // Try moving left.
+        if (maze.IsValidMove(currPath, x - 1, y))
+            SolveMaze(results, maze, x - 1, y, currPath);
+
+        // Try moving up.
+        if (maze.IsValidMove(currPath, x, y - 1))
+            SolveMaze(results, maze, x, y - 1, currPath);
+
+        // Backtrack.
+        currPath.RemoveAt(currPath.Count - 1);
     }
+
 }
