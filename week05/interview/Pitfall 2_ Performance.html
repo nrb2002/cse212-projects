@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pitfall 2: Performance</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f3f1ec;--fg:#1d2330;--mut:#5b6475;--panel:#e4e1d8;--acc:#d6342c;--ok:#1f8a5b}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141a26;--fg:#e8ebf2;--mut:#9aa3b5;--panel:#202838;--acc:#ff5a4f;--ok:#4cd39a}}
+:root[data-theme="dark"]{--bg:#141a26;--fg:#e8ebf2;--mut:#9aa3b5;--panel:#202838;--acc:#ff5a4f;--ok:#4cd39a}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 "Trebuchet MS",Verdana,sans-serif;display:flex;flex-direction:column}
+h1{font:700 1.25rem/1.2 Georgia,"Times New Roman",serif;margin:0;padding:14px 16px 2px}
+p.sub{margin:0;padding:0 16px 8px;color:var(--mut);font-size:.9rem}
+#stage{flex:1;min-height:200px;position:relative;touch-action:none;cursor:grab}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;left:12px;top:8px;pointer-events:none;font:700 1rem Georgia,serif}
+#hud small{display:block;font:400 .85rem "Trebuchet MS",sans-serif;color:var(--mut)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:10px 16px;background:var(--panel)}
+button{font:inherit;padding:8px 14px;border:0;border-radius:6px;background:var(--fg);color:var(--bg);cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+pre{margin:0;padding:8px 16px 12px;background:var(--panel);font:13px/1.45 Consolas,Menlo,monospace;overflow-x:auto}
+.key{padding:6px 16px;color:var(--mut);font-size:.85rem}
+.key b{color:var(--acc)}
+</style></head><body>
+<h1>Pitfall 2: performance</h1>
+<p class="sub" id="sub"></p>
+<div id="stage"><canvas id="c"></canvas><div id="hud"><span id="cnt">0 calls</span><small id="note"></small></div></div>
+<div class="key"><b>Red</b>: repeated call. <b style="color:var(--ok)">Green</b>: answer reused from the cache. Blue: first-time call.</div>
+<div class="bar">
+<button id="go">Replay</button>
+<label>Approach <select id="mode"><option value="naive">1. Plain recursion</option><option value="memo">2. Fix: memoization</option><option value="iter">3. Fix: iterative loop</option></select></label>
+<label>n = <span id="nv">7</span> <input type="range" id="n" min="3" max="9" value="7"></label>
+</div>
+<pre id="code"></pre>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const stage=$('stage'),cv=$('c');
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,.1,200);
+const grp=new THREE.Group();scene.add(grp);
+scene.add(new THREE.AmbientLight(0xffffff,.75));
+const dl=new THREE.DirectionalLight(0xffffff,.8);dl.position.set(5,10,8);scene.add(dl);
+function sprite(t){const c=document.createElement('canvas');c.width=128;c.height=64;const x=c.getContext('2d');
+ x.fillStyle='#fff';x.font='bold 40px monospace';x.textAlign='center';x.textBaseline='middle';x.strokeStyle='#000';x.lineWidth=5;x.strokeText(t,64,34);x.fillText(t,64,34);
+ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.scale.set(1.3,.65,1);return s}
+let nodes=[],shown=0,timer=null,totalCalls=0,naiveCalls=0,tree=null;
+function countNaive(k){return k<2?1:1+countNaive(k-1)+countNaive(k-2)}
+function build(n,memo){
+ nodes=[];const seen={};let leaf=0;
+ (function rec(k,d,parent){
+  const nd={k,d,parent,ch:[],state:'new'};nodes.push(nd);
+  if(seen[k]){nd.state=memo&&k>=2?'hit':'dup'}
+  seen[k]=true;
+  if(k>=2&&nd.state!=='hit'){nd.ch=[rec(k-1,d+1,nd),rec(k-2,d+1,nd)];nd.x=(nd.ch[0].x+nd.ch[1].x)/2}
+  else nd.x=leaf++;
+  return nd})(n,0,null);
+ const maxd=Math.max(...nodes.map(a=>a.d)),maxx=Math.max(...nodes.map(a=>a.x));
+ const sx=Math.min(1.5,11/(maxx||1));
+ nodes.forEach(a=>{a.px=(a.x-maxx/2)*sx;a.py=(maxd/2-a.d)*1.6;a.pz=-a.d*.5+(a.k%2?.6:-.6)});
+ nodes.forEach(a=>{if(memo)a.state=a.state;});
+ return maxd}
+function buildLoop(n){nodes=[];const sx=Math.min(1.5,11/(n||1));
+ for(let k=0;k<=n;k++){const nd={k,d:0,parent:nodes[k-1]||null,ch:[],state:'new',x:k};nd.px=(k-n/2)*sx;nd.py=0;nd.pz=0;nodes.push(nd)}return 0}
+function clear(){while(grp.children.length)grp.remove(grp.children[0])}
+const COL={new:0x3b82f6,dup:0xe5372e,hit:0x22b07a};
+function show(i){const a=nodes[i];
+ const s=new THREE.Mesh(new THREE.SphereGeometry(a.state==='hit'?.38:.5,20,16),new THREE.MeshStandardMaterial({color:COL[a.state]}));
+ s.position.set(a.px,a.py,a.pz);s.scale.setScalar(.01);s.userData.t=0;grp.add(s);
+ const l=sprite('f'+a.k);l.position.set(a.px,a.py,a.pz+.6);grp.add(l);
+ if(a.parent){const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a.parent.px,a.parent.py,a.parent.pz),new THREE.Vector3(a.px,a.py,a.pz)]);
+  grp.add(new THREE.Line(g,new THREE.LineBasicMaterial({color:0x8b93a5})))}}
+function note(){const n=+$('n').value,mode=$('mode').value,memo=mode==='memo';
+ $('cnt').textContent=shown+' of '+nodes.length+' calls';
+ $('note').textContent=mode==='iter'?'A loop takes '+nodes.length+' steps, one per value, nothing repeated':memo?'With a cache: '+nodes.length+' calls instead of '+countNaive(n)+' for fib('+n+')':'Without a cache: '+nodes.length+' calls just to compute fib('+n+')'}
+function play(){clearInterval(timer);clear();shown=0;
+ const mode=$('mode').value,memo=mode==='memo',n=+$('n').value;$('nv').textContent=n;
+ $('sub').textContent={naive:'Plain recursion repeats the same calculations many times. Red spheres are work already done. Drag to rotate.',memo:'Fix: store each result so it is never calculated twice. Green spheres reuse the stored answer.',iter:'Fix: an iterative loop computes each value once, in order.'}[mode];
+ const md=mode==='iter'?buildLoop(n):build(n,memo);cam.position.set(0,0,Math.max(20,md*3.2+10));cam.lookAt(0,0,0);fit();
+ $('code').textContent=mode==='iter'?'function fib(n) {\n  let a = 0, b = 1;\n  for (let i = 0; i < n; i++) [a, b] = [b, a + b];   // each value computed once\n  return a;\n}':memo?'const cache = {};\nfunction fib(n) {\n  if (n < 2) return n;\n  if (n in cache) return cache[n];   // reuse\n  return cache[n] = fib(n - 1) + fib(n - 2);\n}':'function fib(n) {\n  if (n < 2) return n;\n  return fib(n - 1) + fib(n - 2);   // same fib(k) recomputed many times\n}';
+ note();
+ timer=setInterval(()=>{if(shown>=nodes.length){clearInterval(timer);return}show(shown++);note()},Math.max(25,900/nodes.length*3))}
+$('go').onclick=play;$('mode').onchange=play;$('n').oninput=play;
+let rot=0,drag=false,lx=0,auto=true;
+stage.onpointerdown=e=>{drag=true;lx=e.clientX;auto=false};
+addEventListener('pointerup',()=>drag=false);
+addEventListener('pointermove',e=>{if(drag){rot+=(e.clientX-lx)*.01;lx=e.clientX}});
+function fit(){const w=stage.clientWidth,h=stage.clientHeight;if(!nodes.length)return;
+ const maxd=Math.max(...nodes.map(a=>a.d)),maxx=Math.max(...nodes.map(a=>a.px));
+ const need=Math.max((maxd*1.6+4)/ (2*Math.tan(22.5*Math.PI/180)),(maxx*2+4)/(2*Math.tan(22.5*Math.PI/180)*(w/h)));
+ cam.position.z=need+3}
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(devicePixelRatio,2));cam.aspect=w/h;cam.updateProjectionMatrix();fit()}
+addEventListener('resize',resize);
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+function loop(){requestAnimationFrame(loop);
+ if(auto&&!reduce)rot=Math.sin(performance.now()/3000)*.5;grp.rotation.y=rot;
+ grp.children.forEach(o=>{if(o.userData.t!==undefined&&o.scale.x<1)o.scale.setScalar(Math.min(1,o.scale.x+.12))});
+ renderer.render(scene,cam)}
+resize();play();loop();
+</script></body></html>
