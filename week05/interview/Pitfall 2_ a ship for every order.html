@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pitfall 2: the ships</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#16233b;--fg:#eef1f8;--mut:#a9b4c9;--acc:#ff5a4f;--btn:#eef1f8;--btnfg:#16233b}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#16233b}}
+:root[data-theme="dark"]{--bg:#16233b}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 "Trebuchet MS",Verdana,sans-serif;display:flex;flex-direction:column}
+#stage{flex:1;position:relative;touch-action:none;cursor:grab;min-height:240px;background:linear-gradient(#4f9fe8,#bfe0ff 60%,#ffe9c9)}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;left:14px;top:10px;right:14px;pointer-events:none;color:#0b2142;text-shadow:0 0 6px #fff}
+h1{font:700 1.15rem Georgia,"Times New Roman",serif;margin:0}
+#sub{font-size:.88rem;margin:0 0 4px;max-width:62ch}
+#count{font-weight:700;margin-bottom:6px}
+pre{display:inline-block;margin:0;padding:8px 12px;border-radius:6px;background:rgba(22,35,59,.82);color:#e6ecf7;font:12px/1.5 Consolas,Menlo,monospace;text-shadow:none;max-width:100%;overflow-x:auto}
+#msg{position:absolute;left:0;right:0;bottom:5%;text-align:center;font:700 clamp(1rem,3.2vw,1.7rem) Georgia,serif;color:#fff;text-shadow:0 2px 12px #000,0 0 3px #000;opacity:0;transition:opacity .6s;padding:0 12px;pointer-events:none}
+#msg.on{opacity:1}
+.key{padding:6px 16px;color:var(--mut);font-size:.85rem;background:#16233b}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:10px 16px;background:#1d2d4a}
+button,select{font:inherit;padding:7px 12px;border:0;border-radius:6px;background:var(--btn);color:var(--btnfg);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style></head><body>
+<div id="stage"><canvas id="c"></canvas>
+<div id="hud"><h1>Pitfall 2: a ship for every order</h1><p id="sub"></p><div id="count"></div><pre id="code"></pre></div>
+<div id="msg"></div></div>
+<div class="key"><b style="color:#7fb2ff">Blue ship</b>: first trip. <b style="color:#ff7a70">Red ship</b>: the same trip made again. <b style="color:#5af0a0">Green container</b>: reused from the warehouse.</div>
+<div class="bar"><button id="go">Replay</button>
+<label>Approach <select id="mode"><option value="naive">1. Plain recursion</option><option value="memo">2. Fix: memoization</option><option value="iter">3. Fix: iterative loop</option></select></label>
+<label>Orders: <span id="nv">5</span> <input type="range" id="n" min="3" max="8" value="5"></label></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),V3=THREE.Vector3,ease=t=>t*t*(3-2*t);
+const stage=$('stage'),cv=$('c');
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,.1,300);
+const g=new THREE.Group();scene.add(g);
+scene.add(new THREE.HemisphereLight(0xffffff,0x6f93b8,.95));
+const dl=new THREE.DirectionalLight(0xffffff,.8);dl.position.set(-6,14,10);scene.add(dl);
+const M=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c},o||{}));
+const box=(w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c));m.position.set(x,y,z);g.add(m);return m};
+// ocean
+const oGeo=new THREE.PlaneGeometry(70,34,70,34),ocean=new THREE.Mesh(oGeo,M(0x1f80c4,{flatShading:true}));ocean.rotation.x=-Math.PI/2;ocean.position.y=-.1;g.add(ocean);
+// land
+box(8,.8,16,0xb9a77c,-16,.3,0);box(16,.8,16,0xa8b0b8,15,.3,0);
+// factory
+box(4,2.4,3,0x8a8f9c,-16,2,-2);box(2.4,1.6,2,0x6f7482,-18.5,1.6,2);
+const chim=[box(.7,4,.7,0x5b606d,-14.8,3.8,-2.6),box(.7,3.2,.7,0x5b606d,-17,3.4,-2.6)];
+function rad(){const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),q=x.createRadialGradient(32,32,0,32,32,32);q.addColorStop(0,'rgba(255,255,255,.9)');q.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=q;x.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)}
+const rt=rad(),smoke=[];for(let i=0;i<8;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:rt,transparent:true,depthWrite:false}));s.scale.set(1.4,1.4,1);g.add(s);smoke.push(s)}
+function label(t,col){const c=document.createElement('canvas');c.width=300;c.height=56;const x=c.getContext('2d');x.font='bold 30px monospace';x.textAlign='center';x.textBaseline='middle';x.lineWidth=7;x.strokeStyle='#0b2142';x.strokeText(t,150,30);x.fillStyle=col;x.fillText(t,150,30);
+ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.scale.set(4.2,.8,1);g.add(s);return s}
+label('OVERSEAS FACTORY','#ffd27a').position.set(-16,6.4,0);label('HOME PORT','#bfe3ff').position.set(11,8,0);
+// crane
+box(.5,6.2,.5,0xe0a526,10.5,3.7,0);box(13,.35,.45,0xe0a526,5,6.7,0);
+const rope=new THREE.Mesh((()=>{const b=new THREE.BoxGeometry(.04,1,.04);b.translate(0,-.5,0);return b})(),M(0x222222));rope.visible=false;g.add(rope);
+// shelf
+const shelf=box(1.4,.08,1.2,0x1f9a5c,10,.74,3.2),shelfL=label('WAREHOUSE','#5af0a0');shelfL.position.set(10,2.8,3.2);
+const ghost=new THREE.Mesh(new THREE.BoxGeometry(.72,.5,.66),M(0x22b07a,{transparent:true,opacity:.55}));ghost.position.set(10,1.1,3.2);g.add(ghost);
+// ship parts
+const sh=new THREE.Shape();sh.moveTo(-2.4,0);sh.lineTo(2,0);sh.lineTo(3.1,.95);sh.lineTo(-2.4,.95);sh.closePath();
+const hullGeo=new THREE.ExtrudeGeometry(sh,{depth:1.5,bevelEnabled:false});hullGeo.translate(0,0,-.75);
+const contGeo=new THREE.BoxGeometry(.72,.5,.66);
+function mkCont(c){const m=new THREE.Mesh(contGeo,M(c));g.add(m);m.userData={free:true,off:new V3()};return m}
+function mkShip(hull,n){const s=new THREE.Group();
+ s.add(new THREE.Mesh(hullGeo,M(hull)));
+ const cab=new THREE.Mesh(new THREE.BoxGeometry(.9,1.2,1.3),M(0xf4f4f4));cab.position.set(-1.8,1.55,0);const fn=new THREE.Mesh(new THREE.CylinderGeometry(.16,.2,.6,10),M(0xd33a2c));fn.position.set(-1.8,2.4,0);s.add(cab,fn);
+ s.userData={conts:[],id:Math.random()*6};
+ for(let i=0;i<n;i++){const c=mkCont(0xf29d38);c.userData.free=false;c.userData.off.set(-.9+(i%4)*.8,1.2+Math.floor(i/8)*.55,-.38+(Math.floor(i/4)%2)*.76);s.userData.conts.push(c)}
+ g.add(s);return s}
+const code={naive:'static Cargo Supply(string item)\n{\n    if (item == "steel") return Ship.Fetch("steel");   // a long trip overseas\n    var parts = Parts[item].Select(Supply);            // every order asks for the same steel again\n    return Build(item, parts);\n}',
+memo:'static Dictionary<string, Cargo> warehouse = new();\nstatic Cargo Supply(string item)\n{\n    if (warehouse.TryGetValue(item, out var c)) return c;   // reuse\n    var cargo = item == "steel" ? Ship.Fetch("steel")\n                                : Build(item, Parts[item].Select(Supply));\n    return warehouse[item] = cargo;\n}',
+iter:'var steel = Ship.Fetch("steel", orders.Count);   // one trip brings everything\nforeach (var order in orders)\n    order.Deliver(steel.Take());'};
+const subs={naive:'Every order needs the same steel from overseas, so a new ship makes the whole trip again for each order.',memo:'Fix: after the first delivery, keep the answer in the warehouse and reuse it for every later order.',iter:'Fix: one ship carries the steel for every order in a single trip.'};
+let tasks,ti,tt,dur,ship,ships=[],conts=[],slots=[],lift,crossings,delivered,clock,finished,mode,N;
+const slotPos=i=>new V3(11+i*1.15,1.05,-3);
+function clear(){ships.forEach(s=>{g.remove(s);s.userData.conts.forEach(c=>g.remove(c))});ships=[];conts.forEach(c=>g.remove(c));conts=[];slots.forEach(s=>g.remove(s));slots=[]}
+function build(){tasks=[];
+ if(mode==='iter'){tasks.push({k:'sail',n:N});for(let i=0;i<N;i++)tasks.push({k:'lift',idx:i,to:i});tasks.push({k:'leave'});return}
+ for(let i=0;i<N;i++){
+  if(mode==='memo'&&i>0)tasks.push({k:'copy',to:i});
+  else{tasks.push({k:'sail',n:1,rep:mode==='naive'&&i>0},{k:'lift',idx:0,to:i});if(mode==='memo')tasks.push({k:'save'});tasks.push({k:'leave'})}}}
+function play(){clear();mode=$('mode').value;N=+$('n').value;$('nv').textContent=N;$('sub').textContent=subs[mode];$('code').textContent=code[mode];$('msg').classList.remove('on');
+ for(let i=0;i<N;i++){const s=box(.95,.06,.9,0x4a5568,slotPos(i).x,.66,-3);slots.push(s)}
+ shelf.visible=shelfL.visible=mode==='memo';ghost.visible=false;rope.visible=false;
+ build();ti=0;crossings=0;delivered=0;clock=0;finished=false;ship=null;startTask()}
+function startTask(){const k=tasks[ti];tt=0;dur=0;
+ if(k.k==='sail'){dur=2.2;crossings++;ship=mkShip(k.rep?0xe5372e:0x2f6fd1,k.n);ship.position.set(-9,0,0);ships.push(ship);ship.userData.state='sail'}
+ else if(k.k==='lift'){dur=mode==='iter'?.5:.7;const c=ship.userData.conts[k.idx];c.userData.free=true;lift={c,A:c.position.clone(),B:slotPos(k.to)}}
+ else if(k.k==='copy'){dur=.6;const c=mkCont(0x22b07a);c.position.set(10,1.1,3.2);conts.push(c);lift={c,A:c.position.clone(),B:slotPos(k.to)};ghost.material.emissive.setHex(0x22b07a)}
+ else if(k.k==='save')dur=.35;
+ else if(k.k==='leave'){ship.userData.state='leave';ship.userData.lt=0}
+ if(dur===0)endTask()}
+function endTask(){const k=tasks[ti];
+ if(k.k==='sail'){ship.position.x=3.6}
+ if(k.k==='lift'||k.k==='copy'){lift.c.position.copy(lift.B);conts.push(lift.c);delivered++;rope.visible=false;ghost.material.emissive.setHex(0)}
+ if(k.k==='save')ghost.visible=true;
+ ti++;
+ if(ti>=tasks.length){finished=true;const m=$('msg');m.textContent=mode==='naive'?crossings+' ships crossed the ocean for the same steel':mode==='memo'?'1 ship crossed: the other '+(N-1)+' orders reused the warehouse copy':'1 ship, 1 trip, '+N+' orders delivered';m.classList.add('on')}
+ else startTask()}
+let rot=0,drag=false,lx=0,auto=true,cd=30;
+stage.onpointerdown=e=>{drag=true;lx=e.clientX;auto=false};
+addEventListener('pointerup',()=>drag=false);
+addEventListener('pointermove',e=>{if(drag){rot+=(e.clientX-lx)*.01;lx=e.clientX}});
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(devicePixelRatio,2));cam.aspect=w/h;cam.updateProjectionMatrix();cd=w/h<.8?52:w/h<1.3?40:30}
+addEventListener('resize',resize);
+$('go').onclick=play;$('mode').onchange=play;$('n').oninput=play;
+let prev=performance.now();
+function loop(now){requestAnimationFrame(loop);
+ const dt=Math.min((now-prev)/1000,.05);prev=now;const t=now/1000;
+ if(auto)rot=Math.sin(now/4500)*.25;g.rotation.y=rot;
+ const pp=oGeo.attributes.position;for(let i=0;i<pp.count;i++)pp.setZ(i,Math.sin(pp.getX(i)*.35+t)*.12+Math.cos(pp.getY(i)*.5+t*1.2)*.1);pp.needsUpdate=true;
+ smoke.forEach((s,i)=>{const u=(t*.3+i/8)%1;s.position.set(i%2?-14.8:-17,6+u*3.5,-2.6);s.material.opacity=.7*(1-u);s.scale.setScalar(1+u*1.6)});
+ if(!finished){clock+=dt;tt+=dt;const k=tasks[ti],p=dur?Math.min(1,tt/dur):1;
+  if(k.k==='sail')ship.position.x=-9+12.6*ease(p);
+  if(k.k==='lift'||k.k==='copy'){const e=ease(p);lift.c.position.lerpVectors(lift.A,lift.B,e);lift.c.position.y+=Math.sin(Math.PI*p)*3;
+   rope.visible=true;rope.position.set(lift.c.position.x,6.5,lift.c.position.z);rope.scale.y=Math.max(.1,6.5-lift.c.position.y-.25)}
+  if(k.k==='save'){ghost.scale.setScalar(1+Math.sin(Math.PI*p)*.25)}
+  if(tt>=dur)endTask()}
+ ships.forEach(s=>{const u=s.userData;
+  if(u.state==='leave'){u.lt+=dt;const p=Math.min(1,u.lt/2.6);
+   if(p<.3){const q=ease(p/.3);s.position.x=3.6-q*1.5;s.position.z=q*4.5;s.rotation.y=q*Math.PI}
+   else{const q=(p-.3)/.7;s.position.x=2.1-q*19;s.position.z=4.5}
+   if(p>=1){u.state='gone';g.remove(s)}}
+  s.position.y=Math.sin(t*1.6+u.id)*.07;s.rotation.z=Math.sin(t*1.2+u.id)*.02;
+  u.conts.forEach(c=>{if(!c.userData.free){c.position.set(s.position.x,s.position.y,s.position.z).add(new V3(c.userData.off.x*(Math.cos(s.rotation.y)),c.userData.off.y,c.userData.off.z-c.userData.off.x*Math.sin(s.rotation.y)*0))}})});
+ ships=ships.filter(s=>s.userData.state!=='gone');
+ $('count').textContent='Ocean crossings: '+crossings+'   |   Orders delivered: '+delivered+'/'+N+'   |   Time: '+clock.toFixed(1)+' s';
+ cam.position.set(0,10,cd);cam.lookAt(0,1.5,0);renderer.render(scene,cam)}
+resize();play();requestAnimationFrame(loop);
+</script></body></html>

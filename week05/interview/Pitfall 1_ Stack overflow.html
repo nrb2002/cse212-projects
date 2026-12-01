@@ -1,108 +1,160 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Pitfall 1: Stack overflow</title>
+<title>Pitfall 1: the Tower of Babel</title>
 <style>
-:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f3f1ec;--fg:#1d2330;--mut:#5b6475;--panel:#e4e1d8;--acc:#d6342c;--ok:#1f8a5b}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#1a1426;--fg:#f2eee6;--mut:#c9bfae;--acc:#ffb347;--btn:#f2eee6;--btnfg:#1a1426}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141a26;--fg:#e8ebf2;--mut:#9aa3b5;--panel:#202838;--acc:#ff5a4f;--ok:#4cd39a}}
-:root[data-theme="dark"]{--bg:#141a26;--fg:#e8ebf2;--mut:#9aa3b5;--panel:#202838;--acc:#ff5a4f;--ok:#4cd39a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1a1426}}
+:root[data-theme="dark"]{--bg:#1a1426}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font:15px/1.5 "Trebuchet MS",Verdana,sans-serif;display:flex;flex-direction:column}
-h1{font:700 1.25rem/1.2 Georgia,"Times New Roman",serif;margin:0;padding:14px 16px 2px}
-p.sub{margin:0;padding:0 16px 8px;color:var(--mut);font-size:.9rem}
-#stage{flex:1;min-height:200px;position:relative;touch-action:none;cursor:grab}
-canvas{display:block;width:100%;height:100%}
-#hud{position:absolute;left:12px;top:8px;right:12px;pointer-events:none}
-#status{font:700 1rem Georgia,serif}
-#status.bad{color:var(--acc)}#status.good{color:var(--ok)}
-.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;background:var(--panel)}
-button{font:inherit;padding:8px 14px;border:0;border-radius:6px;background:var(--fg);color:var(--bg);cursor:pointer}
-button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-pre{margin:0;padding:8px 16px 12px;background:var(--panel);font:13px/1.45 Consolas,Menlo,monospace;overflow-x:auto}
-.off{color:var(--acc)}
+#stage{flex:1;position:relative;touch-action:none;cursor:grab;min-height:240px;background:linear-gradient(#4c8fd6,#a9d0f0 50%,#f7dcae)}
+canvas{display:block;width:100%;height:100%;position:relative}
+#dark{position:absolute;inset:0;background:#0a0a1e;opacity:0;pointer-events:none}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#hud{position:absolute;left:14px;top:10px;right:14px;pointer-events:none;color:#fff;text-shadow:0 1px 6px #000,0 0 3px #000}
+h1{font:700 1.15rem Georgia,"Times New Roman",serif;margin:0}
+#depth{font-weight:700;margin-bottom:6px}
+pre{display:inline-block;margin:0;padding:8px 12px;border-radius:6px;background:rgba(10,8,20,.72);color:#efe9dc;font:12px/1.5 Consolas,Menlo,monospace;text-shadow:none;max-width:100%;overflow-x:auto}
+pre b{color:#ffb347}
+#msg{position:absolute;left:0;right:0;bottom:6%;text-align:center;font:italic 700 clamp(1rem,3vw,1.6rem) Georgia,serif;color:#fff;text-shadow:0 2px 12px #000,0 0 3px #000;opacity:0;transition:opacity .6s;padding:0 14px;pointer-events:none}
+#msg.on{opacity:1}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:10px 16px;background:#261c38}
+button,select{font:inherit;padding:7px 12px;border:0;border-radius:6px;background:var(--btn);color:var(--btnfg);cursor:pointer}
+button:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.bar span{color:var(--mut);font-size:.85rem}
 </style></head><body>
-<h1>Pitfall 1: stack overflow</h1>
-<p class="sub" id="sub"></p>
-<div id="stage"><canvas id="c"></canvas><div id="hud"><div id="status">Ready</div></div></div>
-<div class="bar">
-<button id="go">Run countdown(5)</button>
-<label>Approach <select id="mode"><option value="none">1. Recursion, no base case</option><option value="base">2. Fix: add a base case</option><option value="loop">3. Fix: use a loop</option></select></label>
-<label>Speed <input type="range" id="spd" min="1" max="5" value="2"></label>
-</div>
-<pre id="code"></pre>
+<div id="stage"><canvas id="c"></canvas><div id="dark"></div><div id="flash"></div>
+<div id="hud"><h1>The Tower of Babel: recursion with no base case</h1><div id="depth"></div><pre id="code"></pre></div>
+<div id="msg"></div></div>
+<div class="bar"><button id="go">Replay</button>
+<label>Version <select id="mode"><option value="none">1. No base case (the Babel story)</option><option value="base">2. With a base case</option></select></label>
+<span>Drag to rotate the view</span></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const LIMIT=14,H=0.55;
-const $=id=>document.getElementById(id);
+const $=id=>document.getElementById(id),V3=THREE.Vector3,R=Math.random;
+const TH=1.2,LIMIT=26,BASE=14,W0=16,SHR=.93,FALL=12;
 const stage=$('stage'),cv=$('c');
 const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
-const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,.1,100);
-const grp=new THREE.Group();scene.add(grp);
-scene.add(new THREE.AmbientLight(0xffffff,.7));
-const dl=new THREE.DirectionalLight(0xffffff,.8);dl.position.set(5,10,7);scene.add(dl);
-// ground and limit ring
-const ground=new THREE.Mesh(new THREE.CylinderGeometry(2.4,2.4,.15,48),new THREE.MeshStandardMaterial({color:0x6b7488}));
-ground.position.y=-.4;grp.add(ground);
-const ring=new THREE.Mesh(new THREE.TorusGeometry(1.9,.04,8,64),new THREE.MeshBasicMaterial({color:0xe5372e}));
-ring.rotation.x=Math.PI/2;ring.position.y=LIMIT*H-.2;grp.add(ring);
-function tex(t,col){const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');
- x.fillStyle=col;x.fillRect(0,0,256,64);x.fillStyle='#fff';x.font='bold 34px monospace';x.textAlign='center';x.textBaseline='middle';x.fillText(t,128,34);
- return new THREE.CanvasTexture(c)}
-let frames=[],n,state='idle',timer=null,phase='down';
-function addFrame(i,val,txt){
- const col=new THREE.Color().setHSL(.58-i*.02,.55,.5);
- const m=new THREE.Mesh(new THREE.BoxGeometry(2.4,H-.06,1.6),new THREE.MeshStandardMaterial({color:col}));
- const f=new THREE.Mesh(new THREE.PlaneGeometry(2.3,.46),new THREE.MeshBasicMaterial({map:tex(txt||'countdown('+val+')','#'+col.getHexString())}));
- f.position.z=.81;m.add(f);m.position.y=i*H;m.scale.y=.01;m.userData={i,grow:0};
- grp.add(m);frames.push(m);
-}
-function code(){const mode=$('mode').value,b=mode==='base';
- $('sub').textContent={none:'Every recursive call adds a frame to the call stack. Go too deep and memory runs out. Drag to rotate.',base:'Fix: a proper base case lets the function stop calling itself, so the stack unwinds.',loop:'Fix: a loop reuses one frame, so the stack never grows.'}[mode];
- if(mode==='loop'){$('code').textContent='for (let n = 5; n >= 0; n--) {\n  // same single frame every time\n}';return}
- $('code').innerHTML='function countdown(n) {\n'+(b?'  if (n === 0) return;   // base case\n':'  <span class="off">// no base case: nothing ever stops this</span>\n')+'  countdown(n - 1);\n}';}
-function reset(){clearInterval(timer);frames.forEach(m=>grp.remove(m));frames=[];n=5;state='idle';phase='down';
- $('status').textContent='Ready';$('status').className='';$('go').textContent='Run countdown(5)';code();}
-function tick(){
- const mode=$('mode').value,base=mode==='base';
- if(mode==='loop'){
-  if(frames.length)grp.remove(frames.pop());
-  if(n<0){clearInterval(timer);state='done';$('status').textContent='Loop finished. The stack never grew past 1 frame.';$('status').className='good';return}
-  addFrame(0,n,'loop: n = '+n);$('status').textContent='Depth 1 of '+LIMIT+' | n = '+n;n--;return}
- if(phase==='down'){
-  if(frames.length>LIMIT){crash();return}
-  addFrame(frames.length,n);
-  $('status').textContent='Depth '+frames.length+' of '+LIMIT+' | n = '+n;
-  if(base&&n===0){phase='up';$('status').textContent='Base case reached at n = 0. Returning...';return}
-  n--;
- }else{
-  const m=frames.pop();if(m)grp.remove(m);
-  if(!frames.length){clearInterval(timer);state='done';$('status').textContent='All calls returned. Stack is empty.';$('status').className='good'}
- }
-}
-function crash(){clearInterval(timer);state='crash';
- $('status').textContent='RangeError: Maximum call stack size exceeded';$('status').className='bad';
- frames.forEach(m=>{m.userData.v=new THREE.Vector3((Math.random()-.5)*.25,Math.random()*.2,(Math.random()-.5)*.25);m.userData.r=(Math.random()-.5)*.15;m.material.color.set(0xe5372e)});
-}
-function start(){reset();state='run';$('go').textContent='Restart';
- timer=setInterval(tick,700/($('spd').value*1.0)/1.3);}
-$('go').onclick=start;$('mode').onchange=start;$('spd').oninput=()=>{if(state==='run'){clearInterval(timer);timer=setInterval(tick,700/($('spd').value*1.3))}};
-// drag rotate
-let rot=.5,drag=false,lx=0,auto=true;
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,.1,500);
+const g=new THREE.Group();scene.add(g);
+scene.add(new THREE.HemisphereLight(0xfff0d8,0x9a7a4a,.9));
+const sunL=new THREE.DirectionalLight(0xffe2b0,.9);sunL.position.set(-20,30,20);scene.add(sunL);
+const boomLight=new THREE.PointLight(0xc8d8ff,0,200);scene.add(boomLight);
+function rad(r,gc,b){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),q=x.createRadialGradient(64,64,0,64,64,64);
+ q.addColorStop(0,'rgba('+r+','+gc+','+b+',1)');q.addColorStop(1,'rgba('+r+','+gc+','+b+',0)');x.fillStyle=q;x.fillRect(0,0,128,128);return new THREE.CanvasTexture(c)}
+const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:rad(255,215,140),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));glow.position.set(-60,28,-110);glow.scale.set(70,70,1);scene.add(glow);
+const cloudTex=rad(255,255,255),clouds=[];
+for(let i=0;i<14;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:cloudTex,transparent:true,opacity:.8,depthWrite:false}));
+ s.position.set(-70+R()*140,24+R()*16,-40+R()*70);s.scale.set(34,12,1);scene.add(s);clouds.push(s)}
+// land
+const ground=new THREE.Mesh(new THREE.CircleGeometry(160,48),new THREE.MeshStandardMaterial({color:0xd9c38e}));ground.rotation.x=-Math.PI/2;g.add(ground);
+const river=new THREE.Mesh(new THREE.BoxGeometry(320,.05,12),new THREE.MeshStandardMaterial({color:0x3b87b5}));river.position.set(0,.03,-60);g.add(river);
+const mudMat=new THREE.MeshStandardMaterial({color:0xbf9560});
+for(let i=0;i<22;i++){const a=R()*6.283,r=26+R()*34,h=1.6+R()*1.4,b=new THREE.Mesh(new THREE.BoxGeometry(3+R()*2,h,3+R()*2),mudMat);b.position.set(Math.cos(a)*r,h/2,Math.sin(a)*r);b.rotation.y=R()*3;g.add(b)}
+for(let i=0;i<16;i++){const a=R()*6.283,r=24+R()*45,t=new THREE.Group();
+ const tr=new THREE.Mesh(new THREE.CylinderGeometry(.18,.28,5,6),new THREE.MeshStandardMaterial({color:0x7a5230}));tr.position.y=2.5;t.add(tr);
+ for(let k=0;k<5;k++){const lf=new THREE.Mesh(new THREE.ConeGeometry(.5,3,4),new THREE.MeshStandardMaterial({color:0x3f7d3a}));lf.position.y=5;lf.rotation.z=1.2;lf.rotation.y=k*1.256;lf.position.x=Math.cos(k*1.256)*1.1;lf.position.z=Math.sin(k*1.256)*1.1;lf.rotation.set(Math.sin(k*1.256)*.9,0,-Math.cos(k*1.256)*.9);t.add(lf)}
+ t.position.set(Math.cos(a)*r,0,Math.sin(a)*r);g.add(t)}
+// brick piles
+const brickMat=new THREE.MeshStandardMaterial({color:0xb5703a});
+[[-16,13],[16,13]].forEach(p=>{for(let i=0;i<3;i++)for(let j=0;j<2;j++){const b=new THREE.Mesh(new THREE.BoxGeometry(2.2,.9,1.2),brickMat);b.position.set(p[0]+(i-1)*2.3,.45+j*.9,p[1]);g.add(b)}});
+// tower
+function brickTex(){const c=document.createElement('canvas');c.width=128;c.height=64;const x=c.getContext('2d');x.fillStyle='#8a6638';x.fillRect(0,0,128,64);
+ for(let r=0;r<4;r++)for(let k=-1;k<4;k++){const o=r%2?16:0,l=45+R()*20;x.fillStyle='rgb('+(190+l*.4|0)+','+(150+l*.4|0)+','+(95+l*.3|0)+')';x.fillRect(k*32+o+1,r*16+1,30,14)}
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
+const bt=brickTex();
+let tiers=[],chunks=[],dust=[],bolt=null;
+function addTier(i){const w=W0*Math.pow(SHR,i),t=new THREE.Group();
+ const tx=bt.clone();tx.needsUpdate=true;tx.repeat.set(Math.max(1,w/3),1);
+ const col=new THREE.Color().setHSL(.09,.45,.62+i*.004);
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,TH-.04,w),new THREE.MeshStandardMaterial({map:tx,color:col,emissive:0x000000}));
+ const st=new THREE.Mesh(new THREE.BoxGeometry(w*.14,TH*.5,.7),new THREE.MeshStandardMaterial({color:0xa07a45}));st.position.set(0,-TH*.2,w/2+.3);
+ t.add(m,st);t.position.set(0,(i+.5)*TH,0);t.scale.y=.05;t.userData={v:new V3(),w:new V3(),h:.5,i,delay:0,landed:false,m};g.add(t);tiers.push(t)}
+for(let i=0;i<40;i++){const c=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:0xb5834a}));c.visible=false;c.userData={v:new V3(),w:new V3(),h:.4};g.add(c);chunks.push(c)}
+const dustTex=rad(190,170,140);
+for(let i=0;i<30;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:dustTex,transparent:true,opacity:0,depthWrite:false}));s.visible=false;s.userData={age:9,v:new V3()};g.add(s);dust.push(s)}
+// people
+function person(){const p=new THREE.Group(),col=new THREE.Color().setHSL(R()*.15+(R()<.5?0:.55),.5,.5),sk=new THREE.MeshStandardMaterial({color:new THREE.Color().setHSL(.07,.4,.4+R()*.3)}),cl=new THREE.MeshStandardMaterial({color:col}),pm=new THREE.MeshStandardMaterial({color:0x5a4630});
+ const body=new THREE.Mesh(new THREE.CylinderGeometry(.16,.2,.55,8),cl);body.position.y=.85;
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.16,12,10),sk);head.position.y=1.28;
+ function limb(w,l,x,y,mat){const geo=new THREE.BoxGeometry(w,l,w);geo.translate(0,-l/2,0);const m=new THREE.Mesh(geo,mat);m.position.set(x,y,0);return m}
+ const l=[limb(.11,.58,-.09,.58,pm),limb(.11,.58,.09,.58,pm)],a=[limb(.09,.48,-.26,1.08,cl),limb(.09,.48,.26,1.08,cl)];
+ const br=new THREE.Mesh(new THREE.BoxGeometry(.4,.16,.24),brickMat);br.position.y=1.62;
+ p.add(body,head,br,...l,...a);p.scale.setScalar(1.8);p.userData={l,a,br};g.add(p);return p}
+const people=[];for(let i=0;i<40;i++)people.push(person());
+const WORDS=['שלום','Hola','你好','Привет','مرحبا','Γειά','नमस्ते','Salut'],bubbles=[];
+function bubble(t){const c=document.createElement('canvas');c.width=200;c.height=80;const x=c.getContext('2d');x.fillStyle='#fff';x.strokeStyle='#222';x.lineWidth=4;x.beginPath();x.roundRect?x.roundRect(4,4,192,56,14):x.rect(4,4,192,56);x.fill();x.stroke();
+ x.fillStyle='#222';x.font='bold 32px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(t+'?',100,34);
+ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.scale.set(1.5,.6,1);s.position.y=2.3;s.visible=false;return s}
+for(let i=0;i<12;i++){const b=bubble(WORDS[i%WORDS.length]);people[i*3].add(b);bubbles.push(b)}
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let phase,pt,acc,interval,mode,ts,limit;
+const code={none:'static void Build(int level)\n{\n    <b>// no base case: nothing says "enough"</b>\n    Build(level + 1);   // "let us build a tower to reach heaven"\n}',
+base:'static void Build(int level)\n{\n    <b>if (level == 14) return;   // base case: the tower is finished</b>\n    Build(level + 1);\n}'};
+function msg(t){const e=$('msg');if(t){e.textContent=t;e.classList.add('on')}else e.classList.remove('on')}
+function reset(){tiers.forEach(t=>g.remove(t));tiers=[];mode=$('mode').value;limit=mode==='base'?BASE:LIMIT;$('code').innerHTML=code[mode];
+ phase='build';pt=0;acc=0;interval=.5;ts=1;chunks.forEach(c=>c.visible=false);dust.forEach(s=>{s.visible=false;s.userData.age=9});bubbles.forEach(b=>b.visible=false);
+ if(bolt){g.remove(bolt);bolt=null}$('dark').style.opacity=0;$('flash').style.opacity=0;boomLight.intensity=0;clouds.forEach(c=>c.material.color.setHex(0xffffff));
+ $('depth').textContent='Depth 0';msg('Let us build a city and a tower whose top reaches heaven. (Genesis 11:4)');
+ const P=[[-16,13],[16,13]];
+ people.forEach((p,i)=>{const u=p.userData;p.visible=true;p.rotation.set(0,0,0);u.pile=i%2;u.x0=P[u.pile][0]+(R()-.5)*3;u.z0=P[u.pile][1]+(R()-.5)*2;u.tx=(R()-.5)*4;u.tz=11+R()*1.5;
+  p.position.set(u.x0+(R()*(u.tx-u.x0)),0,u.z0+R()*(u.tz-u.z0));u.go=R()<.5;u.sp=2.6+R()*1.4;u.t=R()*6;u.run=false;u.cheer=false;u.l.forEach(x=>x.rotation.x=0);u.a.forEach(x=>x.rotation.x=0)})}
+function boom(){phase='boom';pt=0;const top=tiers.length*TH,c=new V3(0,top,0);
+ tiers.forEach((t,i)=>{const u=t.userData;t.scale.y=1;t.position.x=0;t.position.z=0;
+  if(i>=tiers.length-FALL){u.delay=(tiers.length-1-i)*.09;const a=R()*6.283,f=2+R()*5;u.v.set(Math.cos(a)*f,R()*3,Math.sin(a)*f);u.w.set((R()-.5)*3,(R()-.5)*3,(R()-.5)*3);u.fall=true}
+  else{u.m.material.color.multiplyScalar(.82)}});
+ chunks.forEach(m=>{const u=m.userData,s=.5+R()*1.2;m.visible=true;m.scale.setScalar(s);u.h=s*.5;m.position.set((R()-.5)*3,top-R()*5,(R()-.5)*3);
+  u.v.set(R()-.5,R()*.7,R()-.5).normalize().multiplyScalar(5+R()*11);u.w.set((R()-.5)*8,(R()-.5)*8,(R()-.5)*8)});
+ const pts=[new V3((R()-.5)*14,90,(R()-.5)*14)];for(let i=1;i<14;i++){const f=i/14;pts.push(new V3((1-f)*pts[0].x+(R()-.5)*5,90-(90-top)*f,(1-f)*pts[0].z+(R()-.5)*5))}pts.push(new V3(0,top,0));
+ bolt=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0xffffff}));g.add(bolt);
+ bubbles.forEach(b=>b.visible=true);
+ people.forEach(p=>{const u=p.userData,a=Math.atan2(p.position.z,p.position.x)+(R()-.5)*1.2;u.dx=Math.cos(a);u.dz=Math.sin(a);u.rs=4+R()*3;u.delay=R()*.6;u.run=true;p.children.forEach(ch=>{if(ch===u.br)ch.visible=false});p.rotation.y=Math.atan2(u.dx,u.dz)});
+ $('depth').textContent='Process is terminating due to StackOverflowException';msg('Let us confuse their language. (Genesis 11:7)')}
+function phys(m,d){const u=m.userData;u.v.y-=18*d;m.position.addScaledVector(u.v,d);m.rotation.x+=u.w.x*d;m.rotation.y+=u.w.y*d;m.rotation.z+=u.w.z*d;
+ if(m.position.y<u.h){m.position.y=u.h;if(!u.landed&&u.fall){u.landed=true;puff(m.position.x,m.position.z)}u.v.y*=-.25;u.v.x*=.7;u.v.z*=.7;u.w.multiplyScalar(.6);if(Math.abs(u.v.y)<1)u.v.y=0}}
+function puff(x,z){let n=0;dust.forEach(s=>{if(n<3&&s.userData.age>=9){n++;s.visible=true;s.userData.age=0;s.position.set(x+(R()-.5)*3,1,z+(R()-.5)*3);s.userData.v.set((R()-.5)*3,1+R()*2,(R()-.5)*3)}})}
+let rot=.3,drag=false,lx=0,auto=true,cy=3,cl=1,cd=22,port=1;
 stage.onpointerdown=e=>{drag=true;lx=e.clientX;auto=false};
 addEventListener('pointerup',()=>drag=false);
 addEventListener('pointermove',e=>{if(drag){rot+=(e.clientX-lx)*.01;lx=e.clientX}});
-function resize(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(devicePixelRatio,2));cam.aspect=w/h;cam.updateProjectionMatrix();
- const d=w/h<.8?26:19;cam.position.set(0,LIMIT*H*.55+2,d);cam.lookAt(0,LIMIT*H*.45,0)}
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);renderer.setPixelRatio(Math.min(devicePixelRatio,2));cam.aspect=w/h;cam.updateProjectionMatrix();port=w/h<.8?1.6:1}
 addEventListener('resize',resize);
-const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
-function loop(){requestAnimationFrame(loop);
- if(auto&&!reduce)rot+=.003;grp.rotation.y=rot;
- frames.forEach(m=>{const u=m.userData;
-  if(state==='crash'&&u.v){u.v.y-=.012;m.position.add(u.v);m.rotation.x+=u.r;m.rotation.z+=u.r}
-  else if(m.scale.y<1)m.scale.y=Math.min(1,m.scale.y+.15)});
- ring.material.color.setHex(frames.length>=LIMIT?0xff2d20:0xe5372e);
- renderer.render(scene,cam)}
-resize();reset();loop();
+$('go').onclick=reset;$('mode').onchange=reset;
+let prev=performance.now();
+function loop(now){requestAnimationFrame(loop);
+ const dt=Math.min((now-prev)/1000,.05);prev=now;
+ ts=phase==='boom'&&!reduce?Math.min(1,.2+pt*.5):1;const d=dt*ts;
+ if(auto)rot+=dt*.08;g.rotation.y=rot;
+ clouds.forEach(c=>{c.position.x+=dt*.9;if(c.position.x>80)c.position.x=-80});
+ tiers.forEach(t=>{if(t.scale.y<1&&!t.userData.fall)t.scale.y=Math.min(1,t.scale.y+dt*6)});
+ const top=tiers.length*TH;let tcy=3+top*.36,tcl=top*.48+1,tcd=(24+top*.95)*port,amp=0;
+ if(phase==='build'){acc+=dt;
+  if(acc>=interval&&tiers.length<limit){acc=0;addTier(tiers.length);interval=Math.max(.1,.5-tiers.length*.018);$('depth').textContent='Depth '+tiers.length}
+  if(tiers.length>=limit){if(mode==='base'){phase='done';pt=0;people.forEach(p=>{p.userData.cheer=true;p.userData.br.visible=false});msg('Base case reached: the tower is finished and the calls return.');$('depth').textContent='Depth '+tiers.length+' | base case reached'}
+   else{phase='tension';pt=0;msg('The tower keeps rising, and nothing tells it to stop.')}}}
+ else if(phase==='tension'){pt+=dt;const k=Math.min(1,pt/2);amp=reduce?0:k*.12;$('dark').style.opacity=k*.55;
+  clouds.forEach(c=>c.material.color.setRGB(1-k*.65,1-k*.65,1-k*.55));
+  tiers.forEach((t,i)=>{const sw=k*.04*(1+i*.1);t.position.x=(R()-.5)*sw;t.position.z=(R()-.5)*sw});
+  if(pt>2)boom()}
+ else if(phase==='boom'||phase==='after'){pt+=dt;amp=reduce?0:Math.max(0,.6*(1-pt*1));
+  tiers.forEach(t=>{const u=t.userData;if(!u.fall)return;if(u.delay>0){u.delay-=d;return}phys(t,d)});chunks.forEach(m=>phys(m,d));
+  dust.forEach(s=>{const u=s.userData;if(u.age<9){u.age+=d;s.position.addScaledVector(u.v,d);s.scale.setScalar(3+u.age*5);s.material.opacity=Math.max(0,.6-u.age*.15);if(u.age>=4){u.age=9;s.visible=false}}});
+  $('flash').style.opacity=Math.max(0,(pt<.6?.9-pt*1.4:0)+(pt>.7&&pt<.85?.5:0));
+  if(bolt)bolt.visible=pt<.35||(pt>.7&&pt<.85);
+  boomLight.position.set(0,top,0);boomLight.intensity=pt<.9?120*Math.exp(-pt*2):0;
+  tcy=10;tcl=8;tcd=60*port;
+  if(phase==='boom'&&pt>3){phase='after';msg('They stopped building, and were scattered over the face of the earth. (Genesis 11:8)')}}
+ else{pt+=dt}
+ people.forEach(p=>{const u=p.userData;
+  if(u.run){if(u.delay>0)u.delay-=dt;else{p.position.x+=u.dx*u.rs*d;p.position.z+=u.dz*u.rs*d;u.t+=d*14;const s=Math.sin(u.t);u.l[0].rotation.x=s*.9;u.l[1].rotation.x=-s*.9;u.a[0].rotation.x=-2.4+s*.5;u.a[1].rotation.x=-2.4-s*.5;p.position.y=Math.abs(s)*.15;if(p.position.length()>140)p.visible=false}}
+  else if(u.cheer){u.t+=dt*6;p.position.y=Math.abs(Math.sin(u.t))*.4;u.a[0].rotation.x=-2.8+Math.sin(u.t)*.4;u.a[1].rotation.x=-2.8-Math.sin(u.t)*.4}
+  else{const tx=u.go?u.tx:u.x0,tz=u.go?u.tz:u.z0,dx=tx-p.position.x,dz=tz-p.position.z,dist=Math.hypot(dx,dz);
+   if(dist<.4){u.go=!u.go;u.br.visible=u.go}else{p.position.x+=dx/dist*u.sp*dt;p.position.z+=dz/dist*u.sp*dt;p.rotation.y=Math.atan2(dx,dz);u.t+=dt*10;const s=Math.sin(u.t);u.l[0].rotation.x=s*.7;u.l[1].rotation.x=-s*.7;
+    u.a[0].rotation.x=u.a[1].rotation.x=u.go?-2.7:s*.4;p.position.y=Math.abs(s)*.05}}});
+ const k2=1-Math.exp(-3*dt);cy+=(tcy-cy)*k2;cl+=(tcl-cl)*k2;cd+=(tcd-cd)*k2;
+ cam.position.set((R()-.5)*amp,cy+(R()-.5)*amp,cd);cam.lookAt(0,cl,0);renderer.render(scene,cam)}
+resize();reset();requestAnimationFrame(loop);
 </script></body></html>
