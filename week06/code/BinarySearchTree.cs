@@ -28,6 +28,7 @@ public class BinarySearchTree : IEnumerable<int>
     /// </summary>
     /// <param name="value">The value to look for</param>
     /// <returns>true if found, otherwise false</returns>
+    /// 
     public bool Contains(int value)
     {
         return _root != null && _root.Contains(value);
@@ -78,9 +79,36 @@ public class BinarySearchTree : IEnumerable<int>
         }
     }
 
+    /// <summary>
+    /// Problem 3: Implement the TraverseBackward function in the 
+    /// BinarySearchTree class. 
+    /// This function is called by the Reversed function to loop through 
+    /// the tree backwards (largest value down to the smallest value). 
+    /// The Reversed function allows you to write code using the foreach 
+    /// syntax like the following:
+    /// 
+    /// foreach(var value in myTree.Reversed())
+    /// {
+    /// 	Console.WriteLine(value);
+    /// }
+    /// Hint: study the TraverseForward function to see how traversing
+    /// forward is done.
+    /// </summary>
+    /// <param name="node">The current node to traverse.</param>
+    /// <param name="values">The list of values to add to.</param>
+
     private void TraverseBackward(Node? node, List<int> values)
     {
         // TODO Problem 3
+        if (node is not null)
+        {
+            // Traverse the right subtree first (larger values)
+            TraverseBackward(node.Right, values);
+            // Add the current node's data to the list
+            values.Add(node.Data);
+            // Traverse the left subtree next (smaller values)
+            TraverseBackward(node.Left, values);
+        }
     }
 
     /// <summary>
